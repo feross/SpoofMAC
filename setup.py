@@ -11,7 +11,7 @@ def get_version():
     Load and return the current package version.
     """
     local_results = {}
-    execfile('spoofmac/version.py', {}, local_results)
+    exec(compile(open('spoofmac/version.py').read(), 'spoofmac/version.py', 'ex ec'), {}, local_results)
     return local_results['__version__']
 
 
