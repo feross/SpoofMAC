@@ -5,7 +5,7 @@
 Usage:
     spoof-mac list [--wifi]
     spoof-mac randomize [--local] <devices>...
-    spoof-mac set <mac> <devices>...
+    spoof-mac set [--maintain=<s>] [--force] <mac> <devices>...
     spoof-mac reset <devices>...
     spoof-mac normalize <mac>
     spoof-mac -h | --help
@@ -17,9 +17,14 @@ Options:
     --version       Show package version.
     --wifi          Try to only show wireless interfaces.
     --local         Set the locally administered flag on randomized MACs.
+    --force         Apply even if already as set.
+    --maintain=<s>  Maintain asignments, even if after reconnect [default: 10].
+
 """
 import sys
 import os
+import re
+import time
 
 if sys.platform == 'win32':
     import ctypes
@@ -115,7 +120,27 @@ def main(args, root_or_admin):
                     print('Error: Must run this as root (or with sudo) to set MAC addresses')
                     return NON_ROOT_USER
 
-            set_interface_mac(device, target_mac, port)
+            # Expand acceptable input MAC is displayed with atleast the
+            # following (-: )
+            p = re.compile('[^0-9A-Z]')
+            target_mac = p.sub(':', target_mac.upper())
+            (prt, dev, addr, cur_addr) = spoofer.find_interface(device)
+            etime = time.strftime('%X')
+
+            if target_mac != cur_addr:
+                set_interface_mac(device, target_mac, prt)
+                print etime+" "+port+" ["+device+"] set to "+target_mac
+            else:
+                if args['--force']:
+                    set_interface_mac(device, target_mac, prt)
+                    print etime+" "+prt+" ["+device+"] forced to "+target_mac
+                elif '--maintain' not in args:
+                    print('Error: Already the current MAC addresses, use --force to force the address again')
+                    # return EXISTING_MAC_ADDR
+            if args['--maintain']:
+                sys.stdout.write("\r"+etime+" "+prt+" ["+device+"] "+cur_addr)
+                sys.stdout.flush()
+
     elif args['normalize']:
         print(normalize_mac_address(args['<mac>']))
 
@@ -135,4 +160,8 @@ if __name__ == '__main__':
     except AttributeError:
         root_or_admin = ctypes.windll.shell32.IsUserAnAdmin() != 0
 
-    sys.exit(main(arguments, root_or_admin))
+    result = main(arguments, root_or_admin)
+    while '--maintain' in arguments:
+        time.sleep(float(arguments['--maintain']))
+        main(arguments, root_or_admin)
+    sys.exit(result)
