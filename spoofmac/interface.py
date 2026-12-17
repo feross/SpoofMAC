@@ -430,8 +430,11 @@ class MacSpoofer(OsSpoofer):
         """
         Sets the mac address for `device` to `mac`.
         """
-        if port.lower() in wireless_port_names:
-            # Turn on the device, assuming it's an airport device.
+        is_wireless = port.lower() in wireless_port_names
+        airport_available = os.path.isfile(MacSpoofer.PATH_TO_AIRPORT)
+
+        if is_wireless and airport_available:
+            # Keep the legacy disassociation behavior when airport is present.
             subprocess.call([
                 'networksetup',
                 '-setairportpower',
@@ -439,22 +442,42 @@ class MacSpoofer(OsSpoofer):
                 'on'
             ])
 
-        # For some reason this seems to be required even when changing a
-        # non-airport device.
-        subprocess.check_call([
-            MacSpoofer.PATH_TO_AIRPORT,
-            '-z'
-        ])
+        if airport_available:
+            # Older macOS releases provide airport, which can disassociate
+            # the Wi-Fi interface before changing its MAC address.
+            subprocess.check_call([
+                MacSpoofer.PATH_TO_AIRPORT,
+                '-z'
+            ])
+        elif is_wireless:
+            # airport was removed from newer macOS releases. Power-cycling
+            # Wi-Fi provides a supported way to disconnect before the change.
+            subprocess.check_call([
+                'networksetup',
+                '-setairportpower',
+                device,
+                'off'
+            ])
 
         # Change the MAC.
-        subprocess.check_call([
-            'ifconfig',
-            device,
-            'ether',
-            mac
-        ])
+        try:
+            subprocess.check_call([
+                'ifconfig',
+                device,
+                'ether',
+                mac
+            ])
+        finally:
+            if is_wireless and not airport_available:
+                # Restore Wi-Fi even if changing the MAC fails.
+                subprocess.check_call([
+                    'networksetup',
+                    '-setairportpower',
+                    device,
+                    'on'
+                ])
 
-        # Associate airport with known network (if any)
+        # Refresh network hardware after changing the MAC.
         subprocess.check_call([
             'networksetup',
             '-detectnewhardware'
